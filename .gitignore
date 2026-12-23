@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+telegram_session.session
+telegram_session.session-journal
+state.json
+downloaded_images/
+kakao_previews/
+logs/

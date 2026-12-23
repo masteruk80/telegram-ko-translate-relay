@@ -27,7 +27,11 @@ async def main():
     print("If you recently saw SendCodeUnavailableError, stop now and wait before retrying.")
 
     client = TelegramClient(str(BASE_DIR / "telegram_session"), api_id, api_hash)
-    await client.start(phone=phone)
+    await client.start(
+        phone=phone,
+        password=lambda: os.getenv("TELEGRAM_2FA_PASSWORD", "").strip()
+        or input("Please enter your 2FA password: "),
+    )
 
     if await client.is_user_authorized():
         me = await client.get_me()

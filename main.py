@@ -310,14 +310,70 @@ def translate_with_deepl(text):
     return response.json()["translations"][0]["text"]
 
 
+def translate_with_gemini(text):
+    api_key = (
+        os.getenv("GEMINI_API_KEY", "").strip()
+        or os.getenv("GOOGLE_API_KEY", "").strip()
+    )
+    if not api_key:
+        raise RuntimeError("Missing required environment variable: GEMINI_API_KEY")
+
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    api_url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    )
+    prompt = (
+        "Translate the following English Telegram message into natural, accurate Korean.\n"
+        "Rules:\n"
+        "- Preserve line breaks, tickers (e.g., $BTC, NVDA), numbers, and URLs as-is.\n"
+        "- Do not add explanations, notes, or markdown bold (**).\n"
+        "- Output only the Korean translation.\n\n"
+        f"{text}"
+    )
+    response = requests.post(
+        api_url,
+        params={"key": api_key},
+        json={
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.2},
+        },
+        timeout=45,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    candidates = payload.get("candidates") or []
+    if not candidates:
+        raise RuntimeError(f"Gemini returned no candidates: {payload}")
+    parts = candidates[0].get("content", {}).get("parts") or []
+    translated = "".join(part.get("text", "") for part in parts).strip()
+    if not translated:
+        raise RuntimeError(f"Gemini returned empty translation: {payload}")
+    return translated
+
+
+def resolve_translator_provider():
+    provider = os.getenv("TRANSLATOR_PROVIDER", "auto").strip().lower()
+    if provider in {"gemini", "deepl"}:
+        return provider
+    if os.getenv("DEEPL_API_KEY", "").strip():
+        return "deepl"
+    if os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip():
+        return "gemini"
+    raise RuntimeError("Set either DEEPL_API_KEY or GEMINI_API_KEY in .env")
+
+
 def translate_full_text(text):
     if not text:
         return ""
 
+    provider = resolve_translator_provider()
     chunk_limit = env_int("DEEPL_CHUNK_LIMIT", DEFAULT_DEEPL_CHUNK_LIMIT)
     translated_chunks = []
     for chunk in split_text(text, chunk_limit):
-        translated_chunks.append(translate_with_deepl(chunk))
+        if provider == "gemini":
+            translated_chunks.append(translate_with_gemini(chunk))
+        else:
+            translated_chunks.append(translate_with_deepl(chunk))
     return "\n\n".join(translated_chunks)
 
 
